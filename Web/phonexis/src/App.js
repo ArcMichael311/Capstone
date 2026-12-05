@@ -12,6 +12,12 @@ import AdminSidebar from './components/Admin/AdminSidebar';
 import TeacherSidebar from './components/Teacher/TeacherSidebar';
 import Sidebar from './components/Sidebar/Sidebar';
 import StudentClassModal from './components/Dashboard/StudentClassModal';
+import useIsMobile from './components/Mobile/useIsMobile';
+import MobileNav from './components/Mobile/MobileNav';
+import MobileModules from './components/Mobile/MobileModules';
+import MobileProgress from './components/Mobile/MobileProgress';
+import MobileProfile from './components/Mobile/MobileProfile';
+import MobileSettings from './components/Mobile/MobileSettings';
 import Routing, { getSectionFromPath, getViewFromPath } from './router/Routing';
 import {
   supabase,
@@ -153,6 +159,9 @@ function App() {
   const isAdminUser = normalizedRole === 'admin';
   const isTeacherUser = normalizedRole === 'teacher';
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  // Students on phones get a bottom tab bar instead of the sidebar.
+  const isMobile = useIsMobile();
+  const isStudentMobile = isMobile && !isAdminUser && !isTeacherUser;
 
   useEffect(() => {
     activeViewRef.current = activeView;
@@ -1220,7 +1229,28 @@ function App() {
       );
     }
 
+    const progressByModule = {
+      alphabet: alphabetProgress,
+      vowels: vowelsProgress,
+      consonants: consonantsProgress,
+      cvc: cvcProgress,
+    };
+    const unlockedByModule = {
+      alphabet: true,
+      vowels: vowelsUnlocked,
+      consonants: consonantsUnlocked,
+      cvc: cvcUnlocked,
+    };
+
     switch (activeView) {
+      case 'progress':
+        return (
+          <MobileProgress
+            overallProgress={overallProgress}
+            progressByModule={progressByModule}
+            unlockedByModule={unlockedByModule}
+          />
+        );
       case 'class':
         return studentClassInfo ? (
           <StudentClassModal
@@ -1367,6 +1397,18 @@ function App() {
           />
         );
       case 'modules':
+        if (isStudentMobile) {
+          return (
+            <MobileModules
+              onNavigate={navigateTo}
+              onSelectModule={openModule}
+              progressByModule={progressByModule}
+              unlockedByModule={unlockedByModule}
+              studentClassInfo={studentClassInfo}
+              studentMaterials={studentMaterials}
+            />
+          );
+        }
         return (
           <Modules
             activeModule={activeModule}
@@ -1394,6 +1436,20 @@ function App() {
           />
         );
       case 'profile':
+        if (isStudentMobile && activeSection === 'settings') {
+          return <MobileSettings theme={theme} onThemeChange={handleThemeChange} onLogout={handleLogout} />;
+        }
+        if (isStudentMobile) {
+          return (
+            <MobileProfile
+              user={currentUser}
+              studentClassInfo={studentClassInfo}
+              overallProgress={overallProgress}
+              progressByModule={progressByModule}
+              onNavigate={navigateTo}
+            />
+          );
+        }
         return (
           <Profile
             onNavigate={navigateTo}
@@ -1454,6 +1510,13 @@ function App() {
     );
   }
 
+  // Hide the tab bar while a lesson or game is open so students have the whole screen to play.
+  const isPlayingModule = (activeView === 'alphabet')
+    || (activeView === 'vowels' && vowelsUnlocked)
+    || (activeView === 'consonants' && consonantsUnlocked)
+    || (activeView === 'cvc' && cvcUnlocked);
+  const showMobileNav = isStudentMobile && !isPlayingModule;
+
   return (
     <Routing
       activeView={activeView}
@@ -1483,7 +1546,7 @@ function App() {
             onNavigate={navigateTo}
             onLogout={handleLogout}
           />
-        ) : (
+        ) : isStudentMobile ? null : (
           <Sidebar
             isOpen={isSidebarOpen}
             onToggle={() => setIsSidebarOpen((isOpen) => !isOpen)}
@@ -1502,9 +1565,16 @@ function App() {
             onLogout={handleLogout}
           />
         )}
-        <main className={isSidebarOpen ? 'app-authenticated-content' : 'app-authenticated-content sidebar-collapsed'}>
+        <main
+          className={[
+            'app-authenticated-content',
+            !isSidebarOpen || isStudentMobile ? 'sidebar-collapsed' : '',
+            showMobileNav ? 'mb-has-nav' : '',
+          ].filter(Boolean).join(' ')}
+        >
           <Suspense fallback={<section className="app-loading" aria-live="polite">Loading...</section>}>{renderView()}</Suspense>
         </main>
+        {showMobileNav && <MobileNav activeView={activeView} activeSection={activeSection} onNavigate={navigateTo} />}
       </div>
     </Routing>
   );

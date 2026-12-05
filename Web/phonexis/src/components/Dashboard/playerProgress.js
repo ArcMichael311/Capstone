@@ -24,3 +24,13 @@ export const getStars = (progress) => {
   if (progress >= 34) return 1;
   return 0;
 };
+
+// Badges a student collects as they progress. Shared by Home, Profile and the mobile Progress screen.
+export const getBadges = ({ overall = 0, alphabet = 0, vowels = 0, consonants = 0, cvc = 0 }) => [
+  { key: 'start', icon: '🚀', title: 'First Steps', detail: 'Start your adventure', earned: overall > 0 },
+  { key: 'alphabet', icon: '🔤', title: 'Alphabet Ace', detail: 'Finish Letter Land', earned: alphabet >= 100 },
+  { key: 'vowels', icon: '🎵', title: 'Vowel Voyager', detail: 'Finish Vowel Valley', earned: vowels >= 100 },
+  { key: 'half', icon: '⚡', title: 'Halfway Hero', detail: 'Reach 50% overall', earned: overall >= 50 },
+  { key: 'consonants', icon: '🧩', title: 'Consonant Crusher', detail: 'Finish Consonant Canyon', earned: consonants >= 100 },
+  { key: 'cvc', icon: '🏆', title: 'Word Wizard', detail: 'Finish Word Kingdom', earned: cvc >= 100 },
+];

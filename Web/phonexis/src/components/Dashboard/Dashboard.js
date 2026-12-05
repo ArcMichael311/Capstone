@@ -1,7 +1,7 @@
 import './Dashboard.css';
 import './StudentHome.css';
 import logo from '../Login/logoB.png';
-import { getLevel, getNextRank, getRank, getStars, getXpInLevel } from './playerProgress';
+import { getBadges, getLevel, getNextRank, getRank, getStars, getXpInLevel } from './playerProgress';
 
 const moduleCards = [
   {
@@ -114,14 +114,13 @@ export default function Dashboard({ onNavigate, onSelectModule, user, overallPro
   const totalStars = moduleCards.reduce((sum, card) => sum + getStars(progressByModule[card.key]), 0);
   const currentWorldKey = moduleCards.find((card) => !lockedByModule[card.key] && progressByModule[card.key] < 100)?.key;
 
-  const badges = [
-    { key: 'start', icon: '🚀', title: 'First Steps', detail: 'Start your adventure', earned: overallProgress > 0 },
-    { key: 'alphabet', icon: '🔤', title: 'Alphabet Ace', detail: 'Finish Letter Land', earned: alphabetProgress >= 100 },
-    { key: 'vowels', icon: '🎵', title: 'Vowel Voyager', detail: 'Finish Vowel Valley', earned: vowelsProgress >= 100 },
-    { key: 'half', icon: '⚡', title: 'Halfway Hero', detail: 'Reach 50% overall', earned: overallProgress >= 50 },
-    { key: 'consonants', icon: '🧩', title: 'Consonant Crusher', detail: 'Finish Consonant Canyon', earned: consonantsProgress >= 100 },
-    { key: 'cvc', icon: '🏆', title: 'Word Wizard', detail: 'Finish Word Kingdom', earned: cvcProgress >= 100 },
-  ];
+  const badges = getBadges({
+    overall: overallProgress,
+    alphabet: alphabetProgress,
+    vowels: vowelsProgress,
+    consonants: consonantsProgress,
+    cvc: cvcProgress,
+  });
   const badgesEarned = badges.filter((badge) => badge.earned).length;
 
   return (

@@ -13,6 +13,7 @@ export const routes = {
   cvc: '/cvc',
   class: '/class',
   profile: '/profile',
+  progress: '/progress',
   admin: '/admin',
   teacher: '/teacher',
 };
