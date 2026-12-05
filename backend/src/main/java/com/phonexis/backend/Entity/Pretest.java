@@ -36,6 +36,10 @@ public class Pretest {
 	@Column(length = 500)
 	private String description;
 
+	/** When false, each student gets exactly one attempt. Null (rows created before this column) means allowed. */
+	@Column(name = "allow_retakes")
+	private Boolean allowRetakes = Boolean.TRUE;
+
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private LocalDateTime createdAt;
 
@@ -51,6 +55,8 @@ public class Pretest {
 	public void setTitle(String title) { this.title = title; }
 	public String getDescription() { return description; }
 	public void setDescription(String description) { this.description = description; }
+	public boolean isAllowRetakes() { return allowRetakes == null || allowRetakes; }
+	public void setAllowRetakes(boolean allowRetakes) { this.allowRetakes = allowRetakes; }
 	public LocalDateTime getCreatedAt() { return createdAt; }
 	public LocalDateTime getUpdatedAt() { return updatedAt; }
 
