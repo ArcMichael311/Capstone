@@ -6,7 +6,7 @@ import useConfirm from './useConfirm';
 import TeacherHero from './TeacherHero';
 import { celebrate, getClassColor } from './TeacherFx';
 
-const ACCEPTED_EXTENSIONS = '.ppt,.pptx,.pdf,.mp4,.mp3';
+const ACCEPTED_EXTENSIONS = '.ppt,.pptx,.pdf,.doc,.docx,.mp4,.mp3';
 
 const formatFileSize = (bytes) => {
   if (!bytes && bytes !== 0) {
@@ -58,7 +58,7 @@ export default function TeacherLearningMaterials({ backendUserId, classes, loadi
     event.preventDefault();
     const file = fileInputRef.current?.files?.[0];
     if (!file) {
-      setError('Choose a PPT, PDF, MP4, or MP3 file to upload.');
+      setError('Choose a PPT, PDF, Word, MP4, or MP3 file to upload.');
       return;
     }
 
@@ -136,7 +136,7 @@ export default function TeacherLearningMaterials({ backendUserId, classes, loadi
         subtitle="Share slides, PDFs, videos and audio with a class. Students can open them from their Class page."
         stats={[
           { key: 'files', icon: '🗂️', label: `Files in ${selectedClassName}`, value: materials.length, loading: materialsLoading },
-          { key: 'docs', icon: '📄', label: 'Slides & PDFs', value: countType('ppt', 'pptx', 'pdf'), loading: materialsLoading },
+          { key: 'docs', icon: '📄', label: 'Slides & Docs', value: countType('ppt', 'pptx', 'pdf', 'doc', 'docx'), loading: materialsLoading },
           { key: 'videos', icon: '🎬', label: 'Videos', value: countType('mp4'), loading: materialsLoading },
           { key: 'audio', icon: '🎵', label: 'Audio', value: countType('mp3'), loading: materialsLoading },
         ]}
@@ -224,7 +224,7 @@ export default function TeacherLearningMaterials({ backendUserId, classes, loadi
           <div className="tw-card-head">
             <div>
               <h2>Upload a file</h2>
-              <p>PPT, PDF, MP4 or MP3</p>
+              <p>PPT, PDF, Word, MP4 or MP3</p>
             </div>
           </div>
 

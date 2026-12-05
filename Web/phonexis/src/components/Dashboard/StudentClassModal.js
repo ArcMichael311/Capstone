@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchPretestForStudent, fetchStudentPretests, submitPretestAttempt } from '../../lib/supabaseClient';
 import { playSound } from '../Modules/shared/gameSounds';
+import MaterialViewer from './MaterialViewer';
 import './StudentClass.css';
 
 const materialTypes = {
@@ -9,6 +10,17 @@ const materialTypes = {
   pptx: { key: 'ppt', icon: '📊', label: 'Slides' },
   mp4: { key: 'mp4', icon: '🎬', label: 'Video' },
   mp3: { key: 'mp3', icon: '🎵', label: 'Audio' },
+  doc: { key: 'doc', icon: '📝', label: 'Word' },
+  docx: { key: 'doc', icon: '📝', label: 'Word' },
+};
+
+// What the big button on each material card says.
+const openLabels = {
+  mp4: '▶ Watch',
+  mp3: '🎧 Listen',
+  pdf: '📖 Read',
+  doc: '📖 Read',
+  ppt: '📊 View Slides',
 };
 
 const extensionOf = (fileName = '') => {
@@ -180,6 +192,8 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
   const [direction, setDirection] = useState('next');
   const [boost, setBoost] = useState(0);
   const [rankRevealed, setRankRevealed] = useState(false);
+  const [viewingMaterial, setViewingMaterial] = useState(null);
+  const closeViewer = useCallback(() => setViewingMaterial(null), []);
 
   const animatedScore = useCountUp(submitResult?.score ?? 0, mode === 'result' && Boolean(submitResult));
 
@@ -429,19 +443,28 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
               <strong>{material.title || material.fileName}</strong>
               {material.fileSize ? <span className="sc-material-size">{formatFileSize(material.fileSize)}</span> : null}
             </div>
-            {material.downloadUrl ? (
-              <a
-                className="sc-btn sc-download"
-                href={material.downloadUrl}
-                target="_blank"
-                rel="noreferrer"
-                download={getDownloadName(material)}
-              >
-                ⬇ Download
-              </a>
-            ) : (
-              <span className="sc-btn sc-btn-disabled">Unavailable</span>
-            )}
+            <div className="sc-material-actions">
+              {material.viewUrl || material.downloadUrl ? (
+                <button type="button" className="sc-btn sc-open" onClick={() => setViewingMaterial(material)}>
+                  {openLabels[info.key] || '👀 Open'}
+                </button>
+              ) : (
+                <span className="sc-btn sc-btn-disabled">Unavailable</span>
+              )}
+              {material.downloadUrl && (
+                <a
+                  className="sc-download-mini"
+                  href={material.downloadUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  download={getDownloadName(material)}
+                  title="Download"
+                  aria-label={`Download ${material.title || material.fileName}`}
+                >
+                  ⬇
+                </a>
+              )}
+            </div>
           </article>
         );
       })}
@@ -856,6 +879,15 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
             {tab === 'materials' ? renderMaterials() : renderPretests()}
           </div>
         </>
+      )}
+
+      {viewingMaterial && (
+        <MaterialViewer
+          material={viewingMaterial}
+          info={getMaterialInfo(viewingMaterial)}
+          downloadName={getDownloadName(viewingMaterial)}
+          onClose={closeViewer}
+        />
       )}
 
       {mode === 'countdown' && (

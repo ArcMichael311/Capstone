@@ -92,7 +92,7 @@ export const DownloadIcon = () => (
 
 export const FileIconByType = ({ type }) => {
   const normalized = String(type || '').toLowerCase();
-  const label = normalized === 'ppt' ? '📊' : normalized === 'pdf' ? '📄' : normalized === 'mp4' ? '🎬' : normalized === 'mp3' ? '🎵' : '📁';
+  const label = normalized === 'ppt' ? '📊' : normalized === 'pdf' ? '📄' : normalized === 'mp4' ? '🎬' : normalized === 'mp3' ? '🎵' : normalized === 'doc' || normalized === 'docx' ? '📝' : '📁';
   return <span className="material-type-icon" aria-hidden="true">{label}</span>;
 };
 

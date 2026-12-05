@@ -24,9 +24,23 @@ public class LearningMaterialService {
 		"pptx", "ppt",
 		"pdf", "pdf",
 		"mp4", "mp4",
-		"mp3", "mp3"
+		"mp3", "mp3",
+		"doc", "doc",
+		"docx", "doc"
+	);
+	// Browsers only show a file in the page (instead of downloading it) when it is stored with its real type.
+	private static final Map<String, String> CONTENT_TYPES = Map.of(
+		"pdf", "application/pdf",
+		"mp4", "video/mp4",
+		"mp3", "audio/mpeg",
+		"ppt", "application/vnd.ms-powerpoint",
+		"pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+		"doc", "application/msword",
+		"docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 	);
 	private static final int SIGNED_URL_TTL_SECONDS = 600;
+	// Long enough to watch a whole video or read a document without the link expiring mid-way.
+	private static final int VIEW_URL_TTL_SECONDS = 4 * 60 * 60;
 
 	private final LearningMaterialRepository learningMaterialRepository;
 	private final ClassSectionRepository classSectionRepository;
@@ -62,7 +76,7 @@ public class LearningMaterialService {
 		String extension = extensionOf(originalName);
 		String materialType = ALLOWED_EXTENSIONS.get(extension);
 		if (materialType == null) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only PPT, PDF, MP4, and MP3 files are allowed");
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only PPT, PDF, Word, MP4, and MP3 files are allowed");
 		}
 
 		String cleanTitle = title != null && !title.isBlank() ? title.trim() : stripExtension(originalName);
@@ -75,7 +89,8 @@ public class LearningMaterialService {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unable to read uploaded file");
 		}
 
-		supabaseStorageService.upload(storagePath, bytes, file.getContentType());
+		String contentType = CONTENT_TYPES.getOrDefault(extension, file.getContentType());
+		supabaseStorageService.upload(storagePath, bytes, contentType);
 
 		LearningMaterial material = new LearningMaterial();
 		material.setClassSection(classSection);
@@ -83,7 +98,7 @@ public class LearningMaterialService {
 		material.setTitle(cleanTitle);
 		material.setFileName(originalName);
 		material.setStoragePath(storagePath);
-		material.setContentType(file.getContentType());
+		material.setContentType(contentType);
 		material.setMaterialType(materialType);
 		material.setFileSize(file.getSize());
 
@@ -156,6 +171,9 @@ public class LearningMaterialService {
 		String downloadUrl = supabaseStorageService.isConfigured()
 			? supabaseStorageService.createSignedUrl(material.getStoragePath(), SIGNED_URL_TTL_SECONDS, downloadNameFor(material))
 			: null;
+		String viewUrl = supabaseStorageService.isConfigured()
+			? supabaseStorageService.createSignedUrl(material.getStoragePath(), VIEW_URL_TTL_SECONDS)
+			: null;
 
 		return new MaterialResponse(
 			material.getMaterialId(),
@@ -166,7 +184,8 @@ public class LearningMaterialService {
 			material.getContentType(),
 			material.getFileSize(),
 			material.getCreatedAt(),
-			downloadUrl
+			downloadUrl,
+			viewUrl
 		);
 	}
 
@@ -208,6 +227,8 @@ public class LearningMaterialService {
 		String contentType,
 		Long fileSize,
 		LocalDateTime createdAt,
-		String downloadUrl
+		String downloadUrl,
+		/** Opens the file in the browser (no forced download), for the in-site viewer. */
+		String viewUrl
 	) { }
 }
