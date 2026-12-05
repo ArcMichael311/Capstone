@@ -208,6 +208,7 @@ const fetchWithRetry = async (url, init, path) => {
 const PUBLIC_API_PATHS = [
   '/api/auth/login',
   '/api/auth/supabase-login',
+  '/api/auth/supabase-password-reset',
   '/api/auth/register',
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
@@ -416,11 +417,12 @@ export const syncSupabasePasswordToBackend = syncBackendPassword;
 // the old password would still work through the backend login.
 export const syncResetPasswordToBackend = async (accessToken, password) => {
   const result = await postToBackend('/api/auth/supabase-password-reset', { accessToken, password });
-  if (![404, 405].includes(result.error?.status)) {
+  // An older backend without that endpoint answers 401 (unknown /api paths require a login)
+  // or 404/405. supabase-login also stores the new password (it verifies the same Supabase
+  // token, so a bad token still fails there), but it opens a session, so close it straight away.
+  if (![401, 404, 405].includes(result.error?.status)) {
     return result;
   }
-  // Older backend without that endpoint: supabase-login also stores the new password, but it
-  // opens a session, so close it straight away.
   const loginResult = await postToBackend('/api/auth/supabase-login', {
     accessToken,
     password,
