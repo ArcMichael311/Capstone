@@ -150,7 +150,7 @@ export default function VowelRush({ onClose }) {
   const currentMode = useMemo(() => difficultyModes[selectedDifficulty], [selectedDifficulty]);
   const playerFace = getPlayerFace(hearts);
   const roundGoal = currentMode.totalStars === null ? '∞' : currentMode.totalStars;
-  const instructionText = 'Welcome to Vowel Rush. Catch the vowel stars: A, E, I, O, U, and double vowel pairs like EE, OO, AI, OA, and AY. Move the rocket with the left or right arrow keys, or the A and D keys. Catching a vowel or vowel pair gives one point. Catching a consonant removes one heart. Catch five vowel stars in a row to gain one heart.';
+  const instructionText = 'Welcome to Vowel Rush. Catch the vowel stars: A, E, I, O, U, and double vowel pairs like EE, OO, AI, OA, and AY. Move the rocket with the left or right arrow keys, or the A and D keys. On a phone or tablet, slide your finger or tap the arrow buttons. Catching a vowel or vowel pair gives one point. Catching a consonant removes one heart. Catch five vowel stars in a row to gain one heart.';
 
   const scheduleFx = (fn, ms) => {
     fxTimersRef.current.push(window.setTimeout(fn, ms));
@@ -190,6 +190,23 @@ export default function VowelRush({ onClose }) {
     scheduleFx(() => setRocketTilt(''), 180);
   };
 
+  // Move the rocket straight to a lane (used by finger dragging).
+  const steerTo = (lane) => {
+    const nextLane = Math.max(0, Math.min(laneCount - 1, lane));
+    const currentLane = basketLaneRef.current;
+    if (nextLane === currentLane) {
+      return;
+    }
+    tiltRocket(nextLane < currentLane ? 'left' : 'right');
+    basketLaneRef.current = nextLane;
+    setBasketLane(nextLane);
+  };
+
+  // Move the rocket one lane left (-1) or right (+1): keyboard and on-screen buttons.
+  const steer = (direction) => {
+    steerTo(moveBasket(basketLaneRef.current, direction));
+  };
+
   useEffect(() => {
     const handleKeyDown = (event) => {
       if (screen !== 'game') {
@@ -199,22 +216,12 @@ export default function VowelRush({ onClose }) {
       const key = event.key.toLowerCase();
       if (key === 'arrowleft' || key === 'a') {
         event.preventDefault();
-        tiltRocket('left');
-        setBasketLane((currentLane) => {
-          const nextLane = moveBasket(currentLane, -1);
-          basketLaneRef.current = nextLane;
-          return nextLane;
-        });
+        steer(-1);
       }
 
       if (key === 'arrowright' || key === 'd') {
         event.preventDefault();
-        tiltRocket('right');
-        setBasketLane((currentLane) => {
-          const nextLane = moveBasket(currentLane, 1);
-          basketLaneRef.current = nextLane;
-          return nextLane;
-        });
+        steer(1);
       }
     };
 
@@ -222,6 +229,38 @@ export default function VowelRush({ onClose }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen]);
+
+  // Touch / mouse: the rocket follows the finger across the six lanes.
+  const draggingRef = useRef(false);
+
+  const laneFromPointer = (event) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (!rect.width) {
+      return basketLaneRef.current;
+    }
+    return Math.floor(((event.clientX - rect.left) / rect.width) * laneCount);
+  };
+
+  const handleBoardPointerDown = (event) => {
+    // Tapping a falling star still catches it directly, so leave those taps to the star.
+    if ((event.pointerType === 'mouse' && event.button !== 0) || event.target.closest?.('.rush-star')) {
+      return;
+    }
+    draggingRef.current = true;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    steerTo(laneFromPointer(event));
+  };
+
+  const handleBoardPointerMove = (event) => {
+    if (draggingRef.current) {
+      steerTo(laneFromPointer(event));
+    }
+  };
+
+  const handleBoardPointerUp = (event) => {
+    draggingRef.current = false;
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
+  };
 
   const addEffect = (type, lane, text) => {
     fxIdRef.current += 1;
@@ -308,7 +347,9 @@ export default function VowelRush({ onClose }) {
     roundCountRef.current += 1;
     setRoundCount(roundCountRef.current);
     setEffectState('');
-    setStatusMessage('Move the rocket with ⬅️ ➡️, A, or D.');
+    setStatusMessage(window.matchMedia?.('(pointer: coarse)').matches
+      ? 'Slide your finger to move the rocket!'
+      : 'Move the rocket with ⬅️ ➡️, A, or D.');
   };
 
   const beginCountdown = () => {
@@ -529,7 +570,7 @@ export default function VowelRush({ onClose }) {
       <div className="rush-instructions-list" aria-label="Vowel Rush rules">
         <div className="rush-rule"><span>🎯</span>Catch the vowel stars: A, E, I, O, U</div>
         <div className="rush-rule"><span>✨</span>Double vowels count too: EE, OO, AI, OA, AY, AA, II</div>
-        <div className="rush-rule"><span>🚀</span>Move the rocket with ⬅️ ➡️, A, or D</div>
+        <div className="rush-rule"><span>🚀</span>Move the rocket with ⬅️ ➡️, A, or D (on phones: slide your finger)</div>
         <div className="rush-rule"><span>⭐</span>Catching a vowel gives 1 point</div>
         <div className="rush-rule"><span>💔</span>Catching a consonant removes 1 heart</div>
         <div className="rush-rule"><span>🔥</span>Catch 5 vowels in a row to gain 1 heart</div>
@@ -636,7 +677,14 @@ export default function VowelRush({ onClose }) {
           </button>
         </div>
 
-        <div className="rush-board" style={{ '--rush-warp': `${warpSpeed}s` }}>
+        <div
+          className="rush-board"
+          style={{ '--rush-warp': `${warpSpeed}s` }}
+          onPointerDown={handleBoardPointerDown}
+          onPointerMove={handleBoardPointerMove}
+          onPointerUp={handleBoardPointerUp}
+          onPointerCancel={handleBoardPointerUp}
+        >
           <div className="rush-starfield far" aria-hidden="true" />
           <div className="rush-starfield near" aria-hidden="true" />
 
@@ -711,6 +759,17 @@ export default function VowelRush({ onClose }) {
             <div className="rush-avatar" aria-hidden="true">{playerFace}</div>
             <p key={statusMessage} className="rush-status">{statusMessage}</p>
           </div>
+        </div>
+
+        {/* Big buttons for phones and tablets (shown only on touch screens). */}
+        <div className="rush-touch-controls">
+          <button type="button" className="rush-touch-btn" onClick={() => steer(-1)} aria-label="Move rocket left">
+            ⬅️
+          </button>
+          <span className="rush-touch-hint">Slide your finger or tap the arrows</span>
+          <button type="button" className="rush-touch-btn" onClick={() => steer(1)} aria-label="Move rocket right">
+            ➡️
+          </button>
         </div>
       </section>
     );
