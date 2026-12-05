@@ -1,8 +1,9 @@
 import './ResetPassword.css';
 import { useState } from 'react';
-import { supabase, syncSupabasePasswordToBackend } from '../../lib/supabaseClient';
+import { supabase } from '../../lib/supabaseClient';
 
 export default function ResetPassword({ onNavigate, email }) {
+  const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState(null);
@@ -12,6 +13,16 @@ export default function ResetPassword({ onNavigate, email }) {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError(null);
+
+    if (!email) {
+      setError('Please request a reset code first.');
+      return;
+    }
+
+    if (!code.trim()) {
+      setError('Enter the code sent to your email');
+      return;
+    }
 
     if (newPassword !== confirmPassword) {
       setError('Passwords do not match');
@@ -26,14 +37,29 @@ export default function ResetPassword({ onNavigate, email }) {
     setLoading(true);
 
     try {
-      const { error: updateError } = await supabase.auth.updateUser({ email, password: newPassword });
+      // 1. Prove the user owns the email: the code from the reset email opens a recovery session.
+      const { error: verifyError } = await supabase.auth.verifyOtp({
+        email,
+        token: code.trim(),
+        type: 'recovery',
+      });
+      if (verifyError) {
+        setError(verifyError.message || 'Invalid or expired code');
+        setLoading(false);
+        return;
+      }
+
+      // 2. With that session, set the new password.
+      const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });
       if (updateError) {
         setError(updateError.message || 'Failed to reset password');
         setLoading(false);
         return;
       }
 
-      void syncSupabasePasswordToBackend(email, null, newPassword);
+      // 3. End the recovery session so the user logs in normally with the new password.
+      //    (The backend picks up the new password on that login via /api/auth/supabase-login.)
+      await supabase.auth.signOut();
 
       setSuccess(true);
       setTimeout(() => {
@@ -70,6 +96,24 @@ export default function ResetPassword({ onNavigate, email }) {
         </div>
       ) : (
         <form className="resetpassword-form" onSubmit={handleSubmit}>
+          <label className="resetpassword-field">
+            <span className="resetpassword-field-label">Reset Code *</span>
+            <span className="resetpassword-field-box">
+              <span className="resetpassword-field-icon" aria-hidden="true">🔑</span>
+              <input
+                type="text"
+                name="code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                aria-label="Reset Code"
+                placeholder="Code from your email"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                required
+              />
+            </span>
+          </label>
+
           <label className="resetpassword-field">
             <span className="resetpassword-field-label">New Password *</span>
             <span className="resetpassword-field-box">

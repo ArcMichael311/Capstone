@@ -13,7 +13,9 @@ export default function ForgotPassword({ onNavigate, onEmailSubmit }) {
     setLoading(true);
 
     try {
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email);
+      // Sends the "Reset Password" email through your Supabase SMTP settings.
+      // The email template must include {{ .Token }} so the user gets a code to type in.
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim());
       if (resetError) {
         setError(resetError.message || 'Failed to send reset email');
         setLoading(false);
@@ -21,7 +23,7 @@ export default function ForgotPassword({ onNavigate, onEmailSubmit }) {
       }
 
       // Pass email to reset password screen
-      onEmailSubmit(email);
+      onEmailSubmit(email.trim());
     } catch (err) {
       setError(err.message || 'Error sending reset email');
       setLoading(false);
