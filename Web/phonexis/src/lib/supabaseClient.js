@@ -134,6 +134,18 @@ export const getSessionDeviceId = getDeviceId;
 
 export const supabase = createClient(supabaseUrl || '', supabaseAnonKey || '');
 
+// Used only by the "forgot password" screen. Verifying the reset code signs the user in to
+// Supabase; this client keeps that recovery session in memory only (never in localStorage),
+// so refreshing the page can't turn it into a logged-in dashboard session.
+export const createRecoveryClient = () => createClient(supabaseUrl || '', supabaseAnonKey || '', {
+  auth: {
+    persistSession: false,
+    autoRefreshToken: false,
+    detectSessionInUrl: false,
+    storageKey: 'phonexis-password-recovery',
+  },
+});
+
 const readBackendError = async (response) => {
   try {
     const payload = await response.json();
@@ -399,6 +411,27 @@ export const releaseSupabaseUserDevice = (email) => postToBackend('/api/auth/log
   deviceId: getDeviceId(),
 }).finally(() => clearBackendSession());
 export const syncSupabasePasswordToBackend = syncBackendPassword;
+
+// After a Supabase password reset, replace the backend's copy of the password too; otherwise
+// the old password would still work through the backend login.
+export const syncResetPasswordToBackend = async (accessToken, password) => {
+  const result = await postToBackend('/api/auth/supabase-password-reset', { accessToken, password });
+  if (![404, 405].includes(result.error?.status)) {
+    return result;
+  }
+  // Older backend without that endpoint: supabase-login also stores the new password, but it
+  // opens a session, so close it straight away.
+  const loginResult = await postToBackend('/api/auth/supabase-login', {
+    accessToken,
+    password,
+    deviceId: getDeviceId(),
+  });
+  if (!loginResult.error) {
+    await postToBackend('/api/auth/logout', { deviceId: getDeviceId() });
+  }
+  clearBackendSession();
+  return loginResult;
+};
 export const fetchBackendUsers = () => getFromBackend('/api/users');
 // The logged-in user's own backend profile (works for every role, unlike the admin-only user list).
 export const fetchCurrentBackendUser = () => getFromBackend('/api/auth/me');

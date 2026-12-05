@@ -421,6 +421,26 @@ public class UserService {
 		userRepository.save(user);
 	}
 
+	/**
+	 * Stores the new password after a Supabase password reset, so the old password no longer
+	 * works through the backend login. Accounts that only exist in Supabase are left alone:
+	 * the backend copy is created on their next login.
+	 */
+	@Transactional
+	public void resetPasswordForVerifiedSupabaseUser(String email, String password) {
+		if (password == null || password.length() < 8) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Password must be at least 8 characters");
+		}
+		String normalizedEmail = normalizeEmail(email);
+		if (normalizedEmail.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid Supabase session");
+		}
+		userRepository.findByEmailIgnoreCase(normalizedEmail).ifPresent(user -> {
+			user.setPasswordHash(PASSWORD_ENCODER.encode(password));
+			userRepository.save(user);
+		});
+	}
+
 	private User getUserEntity(Long id) {
 		if (id == null) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "User id is required");

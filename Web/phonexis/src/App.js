@@ -65,6 +65,16 @@ const prefetchScreensForRole = (role) => {
 
 const AUTH_ONLY_VIEWS = ['login', 'register', 'forgotpassword'];
 
+// True when the Supabase session was created by a password-recovery code (JWT "amr" claim).
+const isRecoverySession = (session) => {
+  try {
+    const payload = JSON.parse(atob(session.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return Array.isArray(payload.amr) && payload.amr.some((entry) => entry?.method === 'recovery');
+  } catch (error) {
+    return false;
+  }
+};
+
 const landingViewForRole = (userProfile) => {
   const normalizedRole = String(userProfile?.role || userProfile?.user_metadata?.role || '').toLowerCase();
   if (normalizedRole === 'admin') {
@@ -349,6 +359,13 @@ function App() {
         if (initialProfile) {
           await endRestoredSession();
         }
+        return;
+      }
+
+      // A session opened by a "forgot password" code is only for setting a new password,
+      // never for logging in (older versions of the reset screen saved it in the browser).
+      if (isRecoverySession(data.session)) {
+        await endRestoredSession();
         return;
       }
 

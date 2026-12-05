@@ -1,8 +1,9 @@
 import './ResetPassword.css';
-import { useState } from 'react';
-import { supabase } from '../../lib/supabaseClient';
+import { useRef, useState } from 'react';
+import { createRecoveryClient, syncResetPasswordToBackend } from '../../lib/supabaseClient';
 
 export default function ResetPassword({ onNavigate, email }) {
+  const recoveryClientRef = useRef(null);
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -37,29 +38,52 @@ export default function ResetPassword({ onNavigate, email }) {
     setLoading(true);
 
     try {
-      // 1. Prove the user owns the email: the code from the reset email opens a recovery session.
-      const { error: verifyError } = await supabase.auth.verifyOtp({
-        email,
-        token: code.trim(),
-        type: 'recovery',
-      });
-      if (verifyError) {
-        setError(verifyError.message || 'Invalid or expired code');
-        setLoading(false);
-        return;
+      // The recovery client keeps its session in memory only, so a page refresh never logs
+      // the user in. It is kept across attempts because the code can only be used once.
+      if (!recoveryClientRef.current) {
+        recoveryClientRef.current = createRecoveryClient();
       }
+      const recovery = recoveryClientRef.current;
 
-      // 2. With that session, set the new password.
-      const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });
-      if (updateError) {
+      // 1. Prove the user owns the email: the code from the reset email opens a recovery session.
+      let { data: sessionData } = await recovery.auth.getSession();
+      if (!sessionData?.session) {
+        const { data: verifyData, error: verifyError } = await recovery.auth.verifyOtp({
+          email,
+          token: code.trim(),
+          type: 'recovery',
+        });
+        if (verifyError || !verifyData?.session) {
+          setError(verifyError?.message || 'Invalid or expired code');
+          setLoading(false);
+          return;
+        }
+        sessionData = verifyData;
+      }
+      const accessToken = sessionData.session.access_token;
+
+      // 2. Set the new password in Supabase. "same_password" means an earlier attempt already
+      //    saved it (and only the backend step below failed), so carry on.
+      const { error: updateError } = await recovery.auth.updateUser({ password: newPassword });
+      if (updateError && updateError.code !== 'same_password') {
         setError(updateError.message || 'Failed to reset password');
         setLoading(false);
         return;
       }
 
-      // 3. End the recovery session so the user logs in normally with the new password.
-      //    (The backend picks up the new password on that login via /api/auth/supabase-login.)
-      await supabase.auth.signOut();
+      // 3. Replace the backend's copy too, otherwise the old password would still log in.
+      const { error: backendError } = await syncResetPasswordToBackend(accessToken, newPassword);
+      if (backendError) {
+        setError(backendError.message === 'Backend unavailable'
+          ? 'Could not reach the server to finish the reset. Please wait a moment and press Reset again.'
+          : backendError.message || 'Failed to reset password');
+        setLoading(false);
+        return;
+      }
+
+      // 4. End the recovery session; the user now logs in with the new password.
+      await recovery.auth.signOut({ scope: 'local' });
+      recoveryClientRef.current = null;
 
       setSuccess(true);
       setTimeout(() => {

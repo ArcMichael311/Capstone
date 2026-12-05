@@ -69,6 +69,22 @@ public class AuthController {
 		return ResponseEntity.ok(new AuthResponse(session.user(), session.accessToken()));
 	}
 
+	/**
+	 * Called right after a Supabase "forgot password" reset. The Supabase recovery session proves
+	 * the user owns the email, so the backend's password copy is replaced with the new password.
+	 * Without this the old password would keep working through the backend login.
+	 * No session is started: the user logs in normally with the new password afterwards.
+	 */
+	@PostMapping("/supabase-password-reset")
+	public ResponseEntity<MessageResponse> supabasePasswordReset(@RequestBody SupabasePasswordResetRequest request) {
+		if (request == null || request.accessToken() == null || request.accessToken().isBlank()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Supabase access token is required");
+		}
+		SupabaseAuthService.SupabaseUser supabaseUser = supabaseAuthService.verifyAccessToken(request.accessToken());
+		userService.resetPasswordForVerifiedSupabaseUser(supabaseUser.email(), request.password());
+		return ResponseEntity.ok(new MessageResponse("Password updated successfully"));
+	}
+
 	private static String firstNonBlank(String first, String second) {
 		return first != null && !first.isBlank() ? first : second;
 	}
@@ -155,6 +171,9 @@ public class AuthController {
 	}
 
 	public record SupabaseLoginRequest(String accessToken, String password, String firstname, String lastname, String deviceId) {
+	}
+
+	public record SupabasePasswordResetRequest(String accessToken, String password) {
 	}
 
 	public record DeviceRequest(String email, String deviceId) {
