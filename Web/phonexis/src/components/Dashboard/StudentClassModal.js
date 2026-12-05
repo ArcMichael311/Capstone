@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchPretestForStudent, fetchStudentPretests, submitPretestAttempt } from '../../lib/supabaseClient';
+import { playSound } from '../Modules/shared/gameSounds';
 import './StudentClass.css';
 
 const materialTypes = {
@@ -34,6 +35,101 @@ const getStars = (score, total) => {
   if (ratio >= 0.7) return 2;
   if (ratio >= 0.4) return 1;
   return 0;
+};
+
+// Every answer tile gets its own colour and buddy so kids can tell the choices apart at a glance.
+const optionThemes = [
+  { color: '#f43f5e', dark: '#be123c', buddy: '🍓' },
+  { color: '#3b82f6', dark: '#1d4ed8', buddy: '🐳' },
+  { color: '#f59e0b', dark: '#b45309', buddy: '🌻' },
+  { color: '#10b981', dark: '#047857', buddy: '🐸' },
+  { color: '#8b5cf6', dark: '#6d28d9', buddy: '🦄' },
+  { color: '#f97316', dark: '#c2410c', buddy: '🦊' },
+];
+
+const trueFalseThemes = {
+  true: { color: '#10b981', dark: '#047857', buddy: '👍' },
+  false: { color: '#f43f5e', dark: '#be123c', buddy: '👎' },
+};
+
+const getOptionTheme = (question, option, index) => {
+  if (question.questionType === 'TRUE_FALSE') {
+    const key = String(option.label || '').trim().toLowerCase();
+    if (trueFalseThemes[key]) {
+      return trueFalseThemes[key];
+    }
+  }
+  return optionThemes[index % optionThemes.length];
+};
+
+// Keep answer rows even: 4 -> 2x2, 6 -> 3x2, 2 -> side by side. Odd leftovers are centred.
+const getOptionColumns = (count) => {
+  if (count <= 3) return Math.max(1, count);
+  if (count === 4) return 2;
+  return 3;
+};
+
+const cheers = ['Nice pick! ✨', 'Ooh, good one! 🌟', 'Locked in! 🔒', 'Great choice! 🎈', 'You got this! 💪'];
+
+// The student only ever sees their own place, never anyone else's name or score.
+const getRankBadge = (rank, canRetake) => {
+  if (!rank) {
+    return null;
+  }
+  if (rank.rank === 1) return { medal: '🥇', tier: 'gold', cheer: 'You are the top star of your class!' };
+  if (rank.rank === 2) return { medal: '🥈', tier: 'silver', cheer: 'So close to the top. Amazing!' };
+  if (rank.rank === 3) return { medal: '🥉', tier: 'bronze', cheer: 'You made the top 3. Woohoo!' };
+  return {
+    medal: '🌟',
+    tier: 'star',
+    cheer: canRetake ? 'Try again to climb even higher!' : 'Great effort! Keep practicing in the games.',
+  };
+};
+
+const questionIntros = [
+  'Hoot hoot! Let\'s go! 🚀',
+  'You can do it! 💪',
+  'Think carefully... 🤔',
+  'You\'re doing great! 🌈',
+  'Almost a superstar! ⭐',
+  'Keep going, champ! 🏆',
+];
+
+const matchCheers = ['Match made! 🔗', 'Snap! Nice pair! ✨', 'Perfect match! 💞'];
+
+// Floating background buddies. Fixed positions keep renders stable.
+const skyItems = ['⭐', '🎈', 'A', '✨', '☁️', 'B', '🍭', '⭐', 'C', '🎈', '✨', '🌈'].map((symbol, i) => ({
+  symbol,
+  left: (i * 37 + 7) % 96,
+  delay: -(i * 2.3),
+  duration: 16 + (i % 5) * 3,
+  size: 1.1 + (i % 4) * 0.45,
+  letter: /^[A-Z]$/.test(symbol),
+}));
+
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+// Eases a number from 0 up to the target so scores "count up" on the result screen.
+const useCountUp = (target, active, duration = 1100) => {
+  const [value, setValue] = useState(0);
+  useEffect(() => {
+    if (!active) {
+      setValue(0);
+      return undefined;
+    }
+    let frame;
+    const start = performance.now();
+    const tick = (now) => {
+      const t = Math.min(1, (now - start) / duration);
+      setValue(Math.round(target * (1 - (1 - t) ** 3)));
+      if (t < 1) {
+        frame = requestAnimationFrame(tick);
+      }
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [target, active, duration]);
+  return value;
 };
 
 const confettiColors = ['#ec4899', '#fbbf24', '#3b82f6', '#10b981', '#8b5cf6', '#f97316'];
@@ -79,6 +175,13 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
   const [matching, setMatching] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [submitResult, setSubmitResult] = useState(null);
+  const [cheer, setCheer] = useState(null);
+  const [countdown, setCountdown] = useState(3);
+  const [direction, setDirection] = useState('next');
+  const [boost, setBoost] = useState(0);
+  const [rankRevealed, setRankRevealed] = useState(false);
+
+  const animatedScore = useCountUp(submitResult?.score ?? 0, mode === 'result' && Boolean(submitResult));
 
   const audioRef = useRef(null);
 
@@ -109,6 +212,35 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
   useEffect(() => () => {
     audioRef.current?.pause();
   }, []);
+
+  // 3, 2, 1, GO! before the first question.
+  useEffect(() => {
+    if (mode !== 'countdown') {
+      return undefined;
+    }
+    playSound(countdown > 0 ? 'coin' : 'powerUp');
+    const timer = setTimeout(() => {
+      if (countdown > 0) {
+        setCountdown((value) => value - 1);
+      } else {
+        setMode('taking');
+      }
+    }, countdown > 0 ? 750 : 650);
+    return () => clearTimeout(timer);
+  }, [mode, countdown]);
+
+  // Ding for each star as it drops onto the result screen, then a fanfare.
+  useEffect(() => {
+    if (mode !== 'result' || !submitResult) {
+      return undefined;
+    }
+    const earned = getStars(submitResult.score, submitResult.totalQuestions);
+    const timers = [1, 2, 3]
+      .filter((value) => value <= earned)
+      .map((value) => setTimeout(() => playSound('sparkle'), 1300 + value * 250));
+    timers.push(setTimeout(() => playSound(earned >= 2 ? 'victory' : 'heal'), 1300 + (earned + 1) * 250));
+    return () => timers.forEach(clearTimeout);
+  }, [mode, submitResult]);
 
   const playAudio = (url) => {
     if (!url) {
@@ -150,11 +282,17 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
     setAnswers({});
     setCurrentIndex(0);
     setSubmitResult(null);
-    setMode('taking');
+    setCheer(null);
+    setDirection('next');
+    setRankRevealed(false);
+    setCountdown(3);
+    setMode('countdown');
   };
 
   const handleOptionSelect = (question, option) => {
+    playSound('pop');
     playAudio(option.audioUrl);
+    setCheer({ id: Date.now(), text: cheers[Math.floor(Math.random() * cheers.length)] });
     setAnswers((prev) => ({ ...prev, [question.id]: String(option.id) }));
   };
 
@@ -181,6 +319,8 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
       if (!state || state.selected == null) {
         return prev;
       }
+      playSound('coin');
+      setCheer({ id: Date.now(), text: matchCheers[Math.floor(Math.random() * matchCheers.length)] });
       return {
         ...prev,
         [question.id]: {
@@ -220,17 +360,30 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
     }));
 
     setSubmitting(true);
-    const result = await submitPretestAttempt(takeData.id, studentId, { answers: answerList });
+    setMode('checking');
+    // A short pause builds suspense while Hoot "checks" the answers.
+    const [result] = await Promise.all([
+      submitPretestAttempt(takeData.id, studentId, { answers: answerList }),
+      wait(1600),
+    ]);
     setSubmitting(false);
 
-    if (!result.error && result.data) {
-      setSubmitResult(result.data);
-      setMode('result');
+    if (result.error || !result.data) {
+      setTakeError(result.error?.message || 'Could not submit your answers. Please try again.');
+      setMode('taking');
+      return;
     }
+    setTakeError(null);
+    setSubmitResult(result.data);
+    setMode('result');
   };
 
   const handleNext = () => {
     if (currentIndex < takeData.questions.length - 1) {
+      playSound('coin');
+      setBoost((value) => value + 1);
+      setCheer(null);
+      setDirection('next');
       setCurrentIndex((index) => index + 1);
     } else {
       void handleSubmit();
@@ -238,6 +391,8 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
   };
 
   const handlePrevious = () => {
+    setCheer(null);
+    setDirection('back');
     setCurrentIndex((index) => Math.max(0, index - 1));
   };
 
@@ -248,7 +403,14 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
     setAnswers({});
     setMatching({});
     setSubmitResult(null);
+    setTakeError(null);
+    setCheer(null);
     void loadPretests();
+  };
+
+  const handleRevealRank = () => {
+    playSound('levelUp');
+    setRankRevealed(true);
   };
 
   const teacherName = [studentClassInfo.teacherFirstName, studentClassInfo.teacherLastName].filter(Boolean).join(' ') || 'your teacher';
@@ -300,11 +462,21 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
       {takeError && <p className="sc-note sc-note-bad">{takeError}</p>}
 
       {!pretestsLoading && pretests.map((pretest, index) => {
-        const attempt = pretest.latestAttempt;
+        const attempt = pretest.bestAttempt || pretest.latestAttempt;
         const stars = attempt ? getStars(attempt.score, attempt.totalQuestions) : 0;
+        const canAttempt = pretest.canAttempt !== false;
+        const badge = getRankBadge(pretest.rank, canAttempt);
         return (
-          <article key={pretest.id} className={`sc-quest ${attempt ? 'done' : ''}`} style={{ '--i': index }}>
-            <span className="sc-quest-icon" aria-hidden="true">{attempt ? '🏅' : '📝'}</span>
+          <article
+            key={pretest.id}
+            className={`sc-quest ${attempt ? 'done' : ''}${canAttempt ? '' : ' locked'}`}
+            style={{ '--i': index }}
+          >
+            {!attempt && canAttempt && <span className="sc-quest-new" aria-hidden="true">NEW!</span>}
+            <span className="sc-quest-icon" aria-hidden="true">
+              {attempt ? (badge?.medal || '🏅') : '📝'}
+              <b className="sc-quest-num">{index + 1}</b>
+            </span>
             <div className="sc-quest-copy">
               <span className="sc-quest-label">Quest {index + 1}</span>
               <strong>{pretest.title}</strong>
@@ -312,7 +484,18 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
               <div className="sc-quest-chips">
                 <span>❓ {pretest.questionCount} question{pretest.questionCount === 1 ? '' : 's'}</span>
                 {attempt ? <span>⭐ Best: {attempt.score}/{attempt.totalQuestions}</span> : <span>✨ New!</span>}
+                {pretest.allowRetakes === false
+                  ? <span className="sc-chip-once">🎯 Only 1 try</span>
+                  : <span className="sc-chip-retake">🔁 Retakes OK</span>}
               </div>
+              {badge && (
+                <div className={`sc-rank-pill sc-rank-${badge.tier}`} title="Only you can see your rank">
+                  <span aria-hidden="true">{badge.medal}</span>
+                  <b>Your rank: #{pretest.rank.rank}</b>
+                  <small>of {pretest.rank.totalRanked}</small>
+                  <i aria-hidden="true">🤫</i>
+                </div>
+              )}
             </div>
             <div className="sc-quest-side">
               {attempt ? (
@@ -322,14 +505,20 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
                   ))}
                 </div>
               ) : null}
-              <button
-                type="button"
-                className={`sc-btn ${attempt ? 'sc-btn-soft' : 'sc-pulse'}`}
-                onClick={() => handleStartPretest(pretest.id)}
-                disabled={takeLoading}
-              >
-                {attempt ? '↻ Retake' : '▶ Start Quest'}
-              </button>
+              {canAttempt ? (
+                <button
+                  type="button"
+                  className={`sc-btn ${attempt ? 'sc-btn-soft' : 'sc-pulse'}`}
+                  onClick={() => handleStartPretest(pretest.id)}
+                  disabled={takeLoading}
+                >
+                  {attempt ? '↻ Try Again' : '▶ Start Quest'}
+                </button>
+              ) : (
+                <span className="sc-btn sc-btn-locked" title="Your teacher allows only one try for this quest">
+                  🔒 Finished
+                </span>
+              )}
             </div>
           </article>
         );
@@ -352,18 +541,26 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
           <span className="sc-kicker sc-kicker-dark">📝 {takeData.title}</span>
           <strong>Question {currentIndex + 1} of {totalQuestions}</strong>
         </div>
+        {boost > 0 && <span key={boost} className="sc-boost" aria-hidden="true">+1 ⭐</span>}
         <button type="button" className="sc-btn sc-btn-soft" onClick={handleBackToBrowse}>
           ✕ Exit
         </button>
       </div>
 
-      <div className="sc-take-dots" aria-hidden="true">
-        {takeData.questions.map((question, index) => (
-          <span key={question.id} className={index === currentIndex ? 'current' : index < currentIndex ? 'done' : ''} />
-        ))}
+      <div className="sc-take-track" aria-hidden="true">
+        <div className="sc-take-fill" style={{ width: `${((currentIndex + 1) / totalQuestions) * 100}%` }}>
+          <span className="sc-take-runner">🚀</span>
+        </div>
+        <span className="sc-take-goal">🏁</span>
       </div>
 
-      <div key={currentQuestion.id} className="sc-question">
+      <div key={currentQuestion.id} className={`sc-question sc-dir-${direction}`}>
+        <div className="sc-buddy-row">
+          <span key={`owl-${cheer?.id || currentIndex}`} className="sc-buddy" aria-hidden="true">🦉</span>
+          <span key={`say-${cheer?.id || currentIndex}`} className="sc-buddy-bubble" role="status">
+            {cheer ? cheer.text : questionIntros[currentIndex % questionIntros.length]}
+          </span>
+        </div>
         <p className="sc-question-prompt">{currentQuestion.promptText}</p>
 
         {currentQuestion.audioUrl && (
@@ -373,20 +570,45 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
         )}
 
         {(currentQuestion.questionType === 'MULTIPLE_CHOICE' || currentQuestion.questionType === 'TRUE_FALSE') && (
-          <div className="sc-options">
-            {currentQuestion.options.map((option, index) => (
-              <button
-                key={option.id}
-                type="button"
-                className={`sc-option${answers[currentQuestion.id] === String(option.id) ? ' selected' : ''}`}
-                style={{ '--i': index }}
-                onClick={() => handleOptionSelect(currentQuestion, option)}
-              >
-                {option.label} {option.audioUrl ? '🔊' : ''}
-              </button>
-            ))}
+          <div
+            className={`sc-options sc-cols-${getOptionColumns(currentQuestion.options.length)}${answers[currentQuestion.id] ? ' has-pick' : ''}${currentQuestion.questionType === 'TRUE_FALSE' ? ' sc-options-tf' : ''}`}
+            role="radiogroup"
+            aria-label="Answer choices"
+          >
+            {currentQuestion.options.map((option, index) => {
+              const theme = getOptionTheme(currentQuestion, option, index);
+              const isSelected = answers[currentQuestion.id] === String(option.id);
+              const isTrueFalse = currentQuestion.questionType === 'TRUE_FALSE';
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  className={`sc-option${isSelected ? ' selected' : ''}`}
+                  style={{ '--i': index, '--opt': theme.color, '--opt-dark': theme.dark }}
+                  onClick={() => handleOptionSelect(currentQuestion, option)}
+                >
+                  <span className="sc-option-badge" aria-hidden="true">
+                    {isTrueFalse ? theme.buddy : String.fromCharCode(65 + index)}
+                  </span>
+                  <span className="sc-option-label">{option.label}</span>
+                  {option.audioUrl ? <span className="sc-option-audio" aria-label="Has sound">🔊</span> : null}
+                  {!isTrueFalse && <span className="sc-option-buddy" aria-hidden="true">{theme.buddy}</span>}
+                  {isSelected && (
+                    <>
+                      <span className="sc-option-check" aria-hidden="true">✓</span>
+                      <span className="sc-option-sparks" aria-hidden="true">
+                        <i>✦</i><i>✦</i><i>✦</i><i>✦</i>
+                      </span>
+                    </>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
+
 
         {currentQuestion.questionType === 'MATCHING' && (
           <div className="sc-matching">
@@ -438,6 +660,8 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
         )}
       </div>
 
+      {takeError && <p className="sc-note sc-note-bad">{takeError}</p>}
+
       <div className="sc-take-nav">
         {currentIndex > 0 ? (
           <button type="button" className="sc-btn sc-btn-soft" onClick={handlePrevious}>
@@ -458,12 +682,15 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
 
   const renderResult = () => {
     const stars = getStars(submitResult.score, submitResult.totalQuestions);
+    const canRetake = submitResult.canRetake !== false;
+    const badge = getRankBadge(submitResult.rank, canRetake);
+    const podium = rankRevealed && submitResult.rank && submitResult.rank.rank <= 3;
     const titles = ['Keep practicing!', 'Good try!', 'Great job!', 'Perfect score!'];
     const emojis = ['💪', '👍', '🎉', '🏆'];
 
     return (
       <section className="sc-result">
-        {stars >= 2 ? (
+        {stars >= 2 || podium ? (
           <div className="sc-confetti" aria-hidden="true">
             {confettiPieces.map((piece, i) => (
               <span
@@ -487,8 +714,28 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
           ))}
         </div>
         <p className="sc-result-score">
-          You scored <strong>{submitResult.score}</strong> / <strong>{submitResult.totalQuestions}</strong>
+          You scored <strong className="sc-count">{animatedScore}</strong> / <strong>{submitResult.totalQuestions}</strong>
         </p>
+        {badge && !rankRevealed && (
+          <button type="button" className="sc-chest" onClick={handleRevealRank}>
+            <span className="sc-chest-box" aria-hidden="true">🎁</span>
+            <span className="sc-chest-text">Tap the gift to see your rank!</span>
+          </button>
+        )}
+        {badge && rankRevealed && (
+          <div className={`sc-rank-card sc-rank-${badge.tier}`}>
+            <span className="sc-rank-burst" aria-hidden="true" />
+            <span className="sc-rank-medal" aria-hidden="true">{badge.medal}</span>
+            <div>
+              <span className="sc-rank-kicker">Your class rank</span>
+              <strong>
+                #{submitResult.rank.rank} <small>of {submitResult.rank.totalRanked}</small>
+              </strong>
+              <p>{badge.cheer}</p>
+            </div>
+            <span className="sc-rank-secret">🤫 Only you can see this</span>
+          </div>
+        )}
         <div className="sc-result-list">
           {takeData.questions.map((question, index) => {
             const outcome = submitResult.results.find((entry) => entry.questionId === question.id);
@@ -508,9 +755,13 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
           <button type="button" className="sc-btn sc-btn-soft" onClick={handleBackToBrowse}>
             🏫 Back to Class
           </button>
-          <button type="button" className="sc-btn" onClick={() => handleStartPretest(takeData.id)}>
-            ↻ Retake
-          </button>
+          {canRetake ? (
+            <button type="button" className="sc-btn" onClick={() => handleStartPretest(takeData.id)}>
+              ↻ Try Again
+            </button>
+          ) : (
+            <span className="sc-btn sc-btn-locked">🔒 One try only</span>
+          )}
         </div>
       </section>
     );
@@ -518,6 +769,23 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
 
   return (
     <section className="sc-page" aria-label="Your class">
+      <div className="sc-sky" aria-hidden="true">
+        {skyItems.map((item, i) => (
+          <span
+            key={i}
+            className={item.letter ? 'sc-sky-letter' : ''}
+            style={{
+              left: `${item.left}%`,
+              fontSize: `${item.size}rem`,
+              animationDelay: `${item.delay}s`,
+              animationDuration: `${item.duration}s`,
+            }}
+          >
+            {item.symbol}
+          </span>
+        ))}
+      </div>
+
       <header className="sc-hero">
         <span className="sc-hero-icon" aria-hidden="true">🏫</span>
         <div className="sc-hero-copy">
@@ -573,10 +841,39 @@ export default function StudentClassModal({ studentClassInfo, studentMaterials =
             </button>
           </div>
 
+          <div className="sc-guide">
+            <span className="sc-buddy" aria-hidden="true">🦉</span>
+            <span key={tab} className="sc-buddy-bubble">
+              {tab === 'materials'
+                ? 'Hoot! Here are lessons from your teacher. Take a peek! 📚'
+                : pretests.length > 0 && completedPretests === pretests.length
+                  ? 'WOW! You finished every quest! You\'re a superstar! 🏆'
+                  : 'Pick a quest and earn shiny stars! ⭐⭐⭐'}
+            </span>
+          </div>
+
           <div key={tab} className="sc-stage">
             {tab === 'materials' ? renderMaterials() : renderPretests()}
           </div>
         </>
+      )}
+
+      {mode === 'countdown' && (
+        <button type="button" className="sc-overlay sc-countdown" onClick={() => setMode('taking')} aria-label="Start now">
+          <span className="sc-countdown-title">{takeData?.title}</span>
+          <span key={countdown} className={`sc-countdown-num${countdown === 0 ? ' go' : ''}`}>
+            {countdown > 0 ? countdown : 'GO!'}
+          </span>
+          <span className="sc-countdown-hint">Get ready... (tap to skip)</span>
+        </button>
+      )}
+
+      {mode === 'checking' && (
+        <div className="sc-overlay sc-checking" role="status">
+          <span className="sc-checking-owl" aria-hidden="true">🦉</span>
+          <strong>Hoot is checking your answers</strong>
+          <span className="sc-checking-dots" aria-hidden="true"><i /><i /><i /></span>
+        </div>
       )}
 
       {mode === 'taking' && takeData && currentQuestion && renderTaking()}
