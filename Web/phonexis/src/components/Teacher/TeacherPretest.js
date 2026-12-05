@@ -54,6 +54,25 @@ const optionsFromResponse = (options) => (options || []).map((option) => makeOpt
   isCorrect: Boolean(option.correct),
 }));
 
+function RetakeSwitch({ checked, onChange, disabled }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      className={`teacher-retake-switch${checked ? ' on' : ''}`}
+      onClick={() => onChange(!checked)}
+      disabled={disabled}
+    >
+      <span className="teacher-retake-knob" aria-hidden="true" />
+      <span className="teacher-retake-text">
+        <strong>{checked ? 'Retakes allowed' : 'One attempt only'}</strong>
+        <small>{checked ? 'Students can try again as many times as they like.' : 'Each student can take this pretest once.'}</small>
+      </span>
+    </button>
+  );
+}
+
 export default function TeacherPretest({ backendUserId, classes, loading }) {
   const [confirmDialog, confirm] = useConfirm();
 
@@ -64,6 +83,8 @@ export default function TeacherPretest({ backendUserId, classes, loading }) {
 
   const [newTitle, setNewTitle] = useState('');
   const [newDescription, setNewDescription] = useState('');
+  const [newAllowRetakes, setNewAllowRetakes] = useState(true);
+  const [savingRetakes, setSavingRetakes] = useState(false);
   const [creating, setCreating] = useState(false);
 
   const [view, setView] = useState('list');
@@ -144,6 +165,7 @@ export default function TeacherPretest({ backendUserId, classes, loading }) {
     const result = await createPretest(selectedClassId, backendUserId, {
       title: newTitle.trim(),
       description: newDescription.trim(),
+      allowRetakes: newAllowRetakes,
     });
     setCreating(false);
 
@@ -154,6 +176,7 @@ export default function TeacherPretest({ backendUserId, classes, loading }) {
 
     setNewTitle('');
     setNewDescription('');
+    setNewAllowRetakes(true);
     await loadPretests(selectedClassId);
   };
 
@@ -211,6 +234,7 @@ export default function TeacherPretest({ backendUserId, classes, loading }) {
     const result = await updatePretest(selectedPretestId, backendUserId, {
       title: metaTitle.trim(),
       description: metaDescription.trim(),
+      allowRetakes: pretestDetail.allowRetakes !== false,
     });
     setSavingMeta(false);
     if (!result.error) {
@@ -218,6 +242,26 @@ export default function TeacherPretest({ backendUserId, classes, loading }) {
       await loadPretestDetail(selectedPretestId);
       await loadPretests(selectedClassId);
     }
+  };
+
+  const handleToggleRetakes = async (allowRetakes) => {
+    if (!pretestDetail) {
+      return;
+    }
+    setSavingRetakes(true);
+    setError(null);
+    const result = await updatePretest(selectedPretestId, backendUserId, {
+      title: pretestDetail.title,
+      description: pretestDetail.description || '',
+      allowRetakes,
+    });
+    setSavingRetakes(false);
+    if (result.error) {
+      setError(result.error.message || 'Failed to update the retake setting');
+      return;
+    }
+    setPretestDetail((prev) => (prev ? { ...prev, allowRetakes } : prev));
+    setPretests((prev) => prev.map((pretest) => (pretest.id === selectedPretestId ? { ...pretest, allowRetakes } : pretest)));
   };
 
   const resetQuestionForm = () => {
@@ -413,6 +457,11 @@ export default function TeacherPretest({ backendUserId, classes, loading }) {
                 <input value={newDescription} onChange={(event) => setNewDescription(event.target.value)} placeholder="What this pretest checks" />
               </label>
 
+              <div className="teacher-activity-field">
+                <span>Attempts</span>
+                <RetakeSwitch checked={newAllowRetakes} onChange={setNewAllowRetakes} disabled={creating} />
+              </div>
+
               <button type="submit" className="teacher-primary-button teacher-create-activity" disabled={creating || !selectedClassId}>
                 {creating ? 'Creating...' : 'Create Pretest'}
               </button>
@@ -433,6 +482,9 @@ export default function TeacherPretest({ backendUserId, classes, loading }) {
                     <strong>{pretest.title}</strong>
                     {pretest.description && <span>{pretest.description}</span>}
                     <span>{pretest.questionCount} question{pretest.questionCount === 1 ? '' : 's'} &bull; Created {formatDate(pretest.createdAt)}</span>
+                    <span className={`teacher-retake-badge${pretest.allowRetakes === false ? ' once' : ''}`}>
+                      {pretest.allowRetakes === false ? '1 attempt only' : 'Retakes allowed'}
+                    </span>
                   </div>
                   <div className="teacher-material-actions">
                     <button type="button" className="teacher-secondary-button" onClick={() => handleOpenPretest(pretest.id)}>
@@ -472,6 +524,13 @@ export default function TeacherPretest({ backendUserId, classes, loading }) {
                 <div>
                   <h3>{pretestDetail.title}</h3>
                   {pretestDetail.description && <p>{pretestDetail.description}</p>}
+                  <div className="teacher-retake-row">
+                    <RetakeSwitch
+                      checked={pretestDetail.allowRetakes !== false}
+                      onChange={handleToggleRetakes}
+                      disabled={savingRetakes}
+                    />
+                  </div>
                 </div>
                 <div className="teacher-pretest-meta-actions">
                   <button type="button" className="teacher-secondary-button" onClick={handleStartEditMeta}>Edit</button>
