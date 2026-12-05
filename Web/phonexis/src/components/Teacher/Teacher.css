@@ -1715,3 +1715,116 @@
 		margin-right: 0;
 	}
 }
+
+/* ---------- Pretest retake setting ---------- */
+.teacher-retake-switch {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	width: 100%;
+	padding: 0.7rem 0.9rem;
+	border: 1px solid rgba(15, 23, 42, 0.12);
+	border-radius: 0.9rem;
+	background: #f8fafc;
+	color: #1e293b;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.teacher-retake-switch:disabled {
+	cursor: progress;
+	opacity: 0.6;
+}
+
+.teacher-retake-switch:focus-visible {
+	outline: 3px solid rgba(16, 185, 129, 0.35);
+	outline-offset: 2px;
+}
+
+.teacher-retake-knob {
+	position: relative;
+	flex: none;
+	width: 2.75rem;
+	height: 1.55rem;
+	border-radius: 999px;
+	background: #cbd5e1;
+	transition: background 0.2s ease;
+}
+
+.teacher-retake-knob::after {
+	content: '';
+	position: absolute;
+	top: 0.2rem;
+	left: 0.2rem;
+	width: 1.15rem;
+	height: 1.15rem;
+	border-radius: 50%;
+	background: #ffffff;
+	box-shadow: 0 1px 3px rgba(15, 23, 42, 0.3);
+	transition: transform 0.2s ease;
+}
+
+.teacher-retake-switch.on {
+	border-color: rgba(16, 185, 129, 0.4);
+	background: #ecfdf5;
+}
+
+.teacher-retake-switch.on .teacher-retake-knob {
+	background: #10b981;
+}
+
+.teacher-retake-switch.on .teacher-retake-knob::after {
+	transform: translateX(1.2rem);
+}
+
+.teacher-retake-text {
+	display: grid;
+	gap: 0.1rem;
+}
+
+.teacher-retake-text strong {
+	font-size: 0.92rem;
+}
+
+.teacher-retake-text small {
+	color: #6f7d8d;
+	font-size: 0.78rem;
+}
+
+.teacher-retake-row {
+	margin-top: 0.75rem;
+	max-width: 26rem;
+}
+
+.teacher-retake-badge {
+	justify-self: start;
+	width: fit-content;
+	margin-top: 0.2rem;
+	padding: 0.15rem 0.6rem;
+	border-radius: 999px;
+	background: #ecfdf5;
+	color: #047857 !important;
+	font-size: 0.75rem;
+	font-weight: 700;
+}
+
+.teacher-retake-badge.once {
+	background: #fef3c7;
+	color: #92400e !important;
+}
+
+[data-theme='dark'] .teacher-retake-switch {
+	border-color: rgba(255, 255, 255, 0.12);
+	background: rgba(255, 255, 255, 0.04);
+	color: #eef4ff;
+}
+
+[data-theme='dark'] .teacher-retake-switch.on {
+	background: rgba(16, 185, 129, 0.12);
+}
+
+[data-theme='dark'] .teacher-retake-text small {
+	color: #a9b6cf;
+}
