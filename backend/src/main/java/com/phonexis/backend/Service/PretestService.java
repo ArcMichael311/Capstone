@@ -2,6 +2,8 @@ package com.phonexis.backend.Service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -81,6 +83,7 @@ public class PretestService {
 		pretest.setTeacher(classSection.getTeacher());
 		pretest.setTitle(title);
 		pretest.setDescription(blankToNull(clean(request.description())));
+		pretest.setAllowRetakes(request.allowRetakes() == null || request.allowRetakes());
 
 		Pretest saved = pretestRepository.save(pretest);
 		return toSummary(saved, 0);
@@ -105,6 +108,7 @@ public class PretestService {
 			pretest.getClassSection().getClassId(),
 			pretest.getTitle(),
 			pretest.getDescription(),
+			pretest.isAllowRetakes(),
 			questions,
 			pretest.getCreatedAt()
 		);
@@ -119,6 +123,9 @@ public class PretestService {
 		}
 		pretest.setTitle(title);
 		pretest.setDescription(blankToNull(clean(request.description())));
+		if (request.allowRetakes() != null) {
+			pretest.setAllowRetakes(request.allowRetakes());
+		}
 		Pretest saved = pretestRepository.save(pretest);
 		return toSummary(saved, pretestQuestionRepository.findByPretestOrderBySortOrderAsc(saved).size());
 	}
@@ -342,11 +349,21 @@ public class PretestService {
 		List<StudentPretestListItem> items = new ArrayList<>();
 		for (Pretest pretest : pretestRepository.findByClassSectionOrderByCreatedAtDesc(classSection)) {
 			int questionCount = pretestQuestionRepository.findByPretestOrderBySortOrderAsc(pretest).size();
-			AttemptSummary latest = pretestAttemptRepository
-				.findFirstByPretestAndStudentOrderBySubmittedAtDesc(pretest, student)
-				.map(this::toAttemptSummary)
-				.orElse(null);
-			items.add(new StudentPretestListItem(pretest.getPretestId(), pretest.getTitle(), pretest.getDescription(), questionCount, latest));
+			List<PretestAttempt> mine = pretestAttemptRepository.findByPretestAndStudentOrderBySubmittedAtDesc(pretest, student);
+			AttemptSummary latest = mine.isEmpty() ? null : toAttemptSummary(mine.get(0));
+			AttemptSummary best = mine.stream().min(BEST_ATTEMPT_ORDER).map(this::toAttemptSummary).orElse(null);
+			items.add(new StudentPretestListItem(
+				pretest.getPretestId(),
+				pretest.getTitle(),
+				pretest.getDescription(),
+				questionCount,
+				latest,
+				best,
+				mine.size(),
+				pretest.isAllowRetakes(),
+				pretest.isAllowRetakes() || mine.isEmpty(),
+				mine.isEmpty() ? null : rankFor(pretest, studentId)
+			));
 		}
 		return items;
 	}
@@ -356,6 +373,7 @@ public class PretestService {
 		Pretest pretest = getPretestEntity(pretestId);
 		User student = getStudent(studentId);
 		requireEnrolled(pretest.getClassSection(), student);
+		requireAttemptAvailable(pretest, student);
 
 		List<StudentQuestionResponse> questions = pretestQuestionRepository.findByPretestOrderBySortOrderAsc(pretest).stream()
 			.map(this::toStudentQuestionResponse)
@@ -381,9 +399,10 @@ public class PretestService {
 		Pretest pretest = getPretestEntity(pretestId);
 		User student = getStudent(studentId);
 		requireEnrolled(pretest.getClassSection(), student);
+		requireAttemptAvailable(pretest, student);
 
 		List<PretestQuestion> questions = pretestQuestionRepository.findByPretestOrderBySortOrderAsc(pretest);
-		Map<Long, String> responses = new java.util.HashMap<>();
+		Map<Long, String> responses = new HashMap<>();
 		if (request.answers() != null) {
 			for (SubmitAnswerRequest answer : request.answers()) {
 				if (answer.questionId() != null) {
@@ -419,8 +438,61 @@ public class PretestService {
 		attempt.setScore(correctCount);
 		attempt.setTotalQuestions(questions.size());
 
-		PretestAttempt saved = pretestAttemptRepository.save(attempt);
-		return new SubmitAttemptResponse(saved.getAttemptId(), correctCount, questions.size(), results);
+		PretestAttempt saved = pretestAttemptRepository.saveAndFlush(attempt);
+		return new SubmitAttemptResponse(
+			saved.getAttemptId(),
+			correctCount,
+			questions.size(),
+			results,
+			rankFor(pretest, studentId),
+			pretest.isAllowRetakes()
+		);
+	}
+
+	private void requireAttemptAvailable(Pretest pretest, User student) {
+		if (!pretest.isAllowRetakes() && pretestAttemptRepository.countByPretestAndStudent(pretest, student) > 0) {
+			throw new ResponseStatusException(HttpStatus.CONFLICT, "You already finished this pretest. Your teacher allows only one try.");
+		}
+	}
+
+	// ---------------------------------------------------------------------
+	// Student: private class rank (only the student's own position is ever returned)
+	// ---------------------------------------------------------------------
+
+	/** Higher percentage first, then higher raw score, then whoever reached it earlier. */
+	private static final Comparator<PretestAttempt> BEST_ATTEMPT_ORDER = Comparator
+		.<PretestAttempt>comparingDouble(PretestService::scoreRatio).reversed()
+		.thenComparing(PretestAttempt::getScore, Comparator.nullsLast(Comparator.reverseOrder()))
+		.thenComparing(PretestAttempt::getSubmittedAt, Comparator.nullsLast(Comparator.naturalOrder()));
+
+	private static double scoreRatio(PretestAttempt attempt) {
+		int total = attempt.getTotalQuestions() == null ? 0 : attempt.getTotalQuestions();
+		int score = attempt.getScore() == null ? 0 : attempt.getScore();
+		return total > 0 ? (double) score / total : 0d;
+	}
+
+	/**
+	 * Ranks students on a pretest by their best attempt (ties go to whoever got that score first)
+	 * and returns only the requesting student's position and the number of ranked students.
+	 */
+	private RankInfo rankFor(Pretest pretest, Long studentId) {
+		Map<Long, PretestAttempt> bestByStudent = new HashMap<>();
+		for (PretestAttempt attempt : pretestAttemptRepository.findByPretestOrderBySubmittedAtDesc(pretest)) {
+			Long id = attempt.getStudent().getUserId();
+			PretestAttempt current = bestByStudent.get(id);
+			if (current == null || BEST_ATTEMPT_ORDER.compare(attempt, current) < 0) {
+				bestByStudent.put(id, attempt);
+			}
+		}
+
+		List<Map.Entry<Long, PretestAttempt>> ranking = new ArrayList<>(bestByStudent.entrySet());
+		ranking.sort(Map.Entry.comparingByValue(BEST_ATTEMPT_ORDER));
+		for (int i = 0; i < ranking.size(); i++) {
+			if (ranking.get(i).getKey().equals(studentId)) {
+				return new RankInfo(i + 1, ranking.size());
+			}
+		}
+		return null;
 	}
 
 	private boolean gradeQuestion(PretestQuestion question, String responseText) {
@@ -501,6 +573,7 @@ public class PretestService {
 			pretest.getTitle(),
 			pretest.getDescription(),
 			questionCount,
+			pretest.isAllowRetakes(),
 			pretest.getCreatedAt()
 		);
 	}
@@ -632,9 +705,10 @@ public class PretestService {
 	// DTOs
 	// ---------------------------------------------------------------------
 
-	public record CreatePretestRequest(String title, String description) { }
+	public record CreatePretestRequest(String title, String description, Boolean allowRetakes) { }
 
-	public record UpdatePretestRequest(String title, String description) { }
+	/** {@code allowRetakes} is optional: null leaves the current setting unchanged. */
+	public record UpdatePretestRequest(String title, String description, Boolean allowRetakes) { }
 
 	public record OptionRequest(String label, String matchValue, String audioStoragePath, Boolean isCorrect) { }
 
@@ -658,13 +732,22 @@ public class PretestService {
 		List<OptionResponse> options
 	) { }
 
-	public record PretestSummaryResponse(Long id, Long classId, String title, String description, int questionCount, LocalDateTime createdAt) { }
+	public record PretestSummaryResponse(
+		Long id,
+		Long classId,
+		String title,
+		String description,
+		int questionCount,
+		boolean allowRetakes,
+		LocalDateTime createdAt
+	) { }
 
 	public record PretestDetailResponse(
 		Long id,
 		Long classId,
 		String title,
 		String description,
+		boolean allowRetakes,
 		List<QuestionResponse> questions,
 		LocalDateTime createdAt
 	) { }
@@ -684,7 +767,21 @@ public class PretestService {
 		AttemptSummary latestAttempt
 	) { }
 
-	public record StudentPretestListItem(Long id, String title, String description, int questionCount, AttemptSummary latestAttempt) { }
+	/** A student's own place on a pretest: "#rank of totalRanked". Never includes other students. */
+	public record RankInfo(int rank, int totalRanked) { }
+
+	public record StudentPretestListItem(
+		Long id,
+		String title,
+		String description,
+		int questionCount,
+		AttemptSummary latestAttempt,
+		AttemptSummary bestAttempt,
+		int attemptCount,
+		boolean allowRetakes,
+		boolean canAttempt,
+		RankInfo rank
+	) { }
 
 	public record SubmitAnswerRequest(Long questionId, String responseText) { }
 
@@ -692,7 +789,14 @@ public class PretestService {
 
 	public record AnswerResult(Long questionId, boolean correct) { }
 
-	public record SubmitAttemptResponse(Long attemptId, int score, int totalQuestions, List<AnswerResult> results) { }
+	public record SubmitAttemptResponse(
+		Long attemptId,
+		int score,
+		int totalQuestions,
+		List<AnswerResult> results,
+		RankInfo rank,
+		boolean canRetake
+	) { }
 
 	public record AudioUploadResponse(String storagePath, String downloadUrl) { }
 
