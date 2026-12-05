@@ -16,4 +16,6 @@ public interface PretestAttemptRepository extends JpaRepository<PretestAttempt, 
 	Optional<PretestAttempt> findFirstByPretestAndStudentOrderBySubmittedAtDesc(Pretest pretest, User student);
 
 	List<PretestAttempt> findByPretestAndStudentOrderBySubmittedAtDesc(Pretest pretest, User student);
+
+	long countByPretestAndStudent(Pretest pretest, User student);
 }
