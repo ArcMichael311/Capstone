@@ -54,6 +54,8 @@ const optionsFromResponse = (options) => (options || []).map((option) => makeOpt
   isCorrect: Boolean(option.correct),
 }));
 
+const RETAKE_NOT_SAVED = 'The server did not save the retake setting. The backend needs to be updated and redeployed.';
+
 function RetakeSwitch({ checked, onChange, disabled }) {
   return (
     <button
@@ -173,6 +175,9 @@ export default function TeacherPretest({ backendUserId, classes, loading }) {
       setError(result.error.message || 'Failed to create pretest');
       return;
     }
+    if (result.data?.allowRetakes !== newAllowRetakes) {
+      setError(`Pretest created, but ${RETAKE_NOT_SAVED.charAt(0).toLowerCase()}${RETAKE_NOT_SAVED.slice(1)}`);
+    }
 
     setNewTitle('');
     setNewDescription('');
@@ -258,6 +263,11 @@ export default function TeacherPretest({ backendUserId, classes, loading }) {
     setSavingRetakes(false);
     if (result.error) {
       setError(result.error.message || 'Failed to update the retake setting');
+      return;
+    }
+    // Only trust what the server saved. An outdated backend ignores the field and leaves it out.
+    if (result.data?.allowRetakes !== allowRetakes) {
+      setError(RETAKE_NOT_SAVED);
       return;
     }
     setPretestDetail((prev) => (prev ? { ...prev, allowRetakes } : prev));
